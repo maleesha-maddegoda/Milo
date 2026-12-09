@@ -1,0 +1,293 @@
+/* ═══════════════════════════════════════════════════════════════════
+   Minimal Pure-Black 3D Luminous Green Face + Bottom Mic UI
+   ═══════════════════════════════════════════════════════════════════ */
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body, #root {
+  width: 100%;
+  height: 100dvh;
+  background: #000000;
+  color: #d1fae5;
+  font-family: 'Inter', 'Noto Sans Sinhala', 'Noto Sans Tamil', system-ui, sans-serif;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.stage {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  background: #000000;
+  overflow: hidden;
+}
+
+/* Subtle luminous green bloom behind the 3D face */
+.stage::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 45%;
+  width: min(72vw, 520px);
+  height: min(72vw, 520px);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(0, 255, 110, 0.14) 0%,
+    rgba(0, 255, 102, 0.04) 45%,
+    rgba(0, 0, 0, 0) 72%
+  );
+  pointer-events: none;
+  z-index: 1;
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.stage--active::before {
+  background: radial-gradient(
+    circle,
+    rgba(0, 255, 118, 0.22) 0%,
+    rgba(0, 255, 102, 0.07) 48%,
+    rgba(0, 0, 0, 0) 74%
+  );
+  transform: translate(-50%, -50%) scale(1.08);
+}
+
+.face-stage__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  filter: drop-shadow(0 0 24px rgba(0, 255, 110, 0.25));
+}
+
+/* Top-left professional Milo brand logo */
+.brand-logo {
+  position: absolute;
+  top: 20px;
+  left: 24px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  user-select: none;
+  pointer-events: none;
+}
+
+.brand-logo__mark {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: radial-gradient(circle at 30% 25%, rgba(0, 255, 128, 0.16), rgba(0, 18, 9, 0.9));
+  border: 1px solid rgba(0, 255, 118, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    0 0 22px rgba(0, 255, 110, 0.2),
+    inset 0 0 10px rgba(0, 255, 110, 0.12);
+}
+
+.brand-logo__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.brand-logo__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: #ecfdf5;
+  text-shadow: 0 0 18px rgba(0, 255, 120, 0.28);
+}
+
+.brand-logo__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #00ff84;
+  box-shadow: 0 0 10px #00ff84;
+  margin-top: 2px;
+}
+
+.brand-logo__sub {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: rgba(110, 231, 183, 0.55);
+}
+
+@media (max-width: 520px) {
+  .brand-logo {
+    top: 14px;
+    left: 14px;
+    gap: 8px;
+  }
+  .brand-logo__mark {
+    width: 32px;
+    height: 32px;
+  }
+  .brand-logo__name {
+    font-size: 15px;
+  }
+  .brand-logo__sub {
+    display: none;
+  }
+}
+
+/* Ultra-minimal top-right language switcher */
+.lang-switch {
+  position: absolute;
+  top: 18px;
+  right: 20px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 9999px;
+  background: rgba(0, 255, 110, 0.04);
+  border: 1px solid rgba(0, 255, 110, 0.16);
+  opacity: 0.55;
+  transition: opacity 0.2s ease;
+}
+
+.lang-switch:hover {
+  opacity: 1;
+}
+
+.lang-switch__btn {
+  border: none;
+  background: transparent;
+  color: rgba(167, 243, 208, 0.72);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.lang-switch__btn:hover {
+  color: #00ff7f;
+}
+
+.lang-switch__btn--on {
+  background: rgba(0, 255, 110, 0.16);
+  color: #00ff88;
+  box-shadow: 0 0 12px rgba(0, 255, 110, 0.22);
+}
+
+/* Bottom mic dock */
+.mic-dock {
+  position: absolute;
+  left: 50%;
+  bottom: max(28px, env(safe-area-inset-bottom, 28px));
+  transform: translateX(-50%);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.mic-status {
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: rgba(134, 239, 172, 0.78);
+  text-shadow: 0 0 12px rgba(0, 255, 110, 0.35);
+  user-select: none;
+}
+
+.mic-err {
+  max-width: min(88vw, 420px);
+  text-align: center;
+  padding: 8px 14px;
+  border-radius: 9999px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+  font-size: 12px;
+}
+
+.mic-trigger {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(0, 255, 110, 0.55);
+  background: radial-gradient(circle at 35% 30%, rgba(0, 255, 128, 0.24), rgba(0, 25, 12, 0.92));
+  color: #00ff80;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    0 0 24px rgba(0, 255, 110, 0.35),
+    inset 0 0 16px rgba(0, 255, 110, 0.18);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.mic-trigger:hover {
+  transform: scale(1.06);
+  box-shadow:
+    0 0 34px rgba(0, 255, 110, 0.55),
+    inset 0 0 20px rgba(0, 255, 110, 0.28);
+}
+
+.mic-trigger:active {
+  transform: scale(0.95);
+}
+
+.mic-trigger--on {
+  border-color: #00ff88;
+  background: radial-gradient(circle at 35% 30%, #00ff88, #00b85c);
+  color: #001a0d;
+  box-shadow:
+    0 0 32px rgba(0, 255, 128, 0.72),
+    0 0 64px rgba(0, 255, 110, 0.32);
+  animation: mic-halo 1.8s ease-in-out infinite;
+}
+
+.mic-trigger--connecting {
+  opacity: 0.85;
+  animation: mic-halo 1s ease-in-out infinite;
+}
+
+@keyframes mic-halo {
+  0%, 100% {
+    box-shadow:
+      0 0 26px rgba(0, 255, 128, 0.65),
+      0 0 54px rgba(0, 255, 110, 0.25);
+  }
+  50% {
+    box-shadow:
+      0 0 42px rgba(0, 255, 128, 0.95),
+      0 0 82px rgba(0, 255, 110, 0.45);
+  }
+}
+
+.mic-spinner {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(0, 26, 13, 0.25);
+  border-top-color: #001a0d;
+  animation: spin 0.75s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
