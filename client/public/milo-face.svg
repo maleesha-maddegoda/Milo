@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="42%" r="58%">
+      <stop offset="0%" stop-color="#043a1c" />
+      <stop offset="65%" stop-color="#01170b" />
+      <stop offset="100%" stop-color="#000a05" />
+    </radialGradient>
+    <radialGradient id="headFill" cx="50%" cy="42%" r="52%">
+      <stop offset="0%" stop-color="#063d1f" />
+      <stop offset="70%" stop-color="#021f10" />
+      <stop offset="100%" stop-color="#011007" />
+    </radialGradient>
+    <linearGradient id="neonStroke" x1="16" y1="8" x2="48" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7cffbe" />
+      <stop offset="55%" stop-color="#00ff84" />
+      <stop offset="100%" stop-color="#00c85a" />
+    </linearGradient>
+    <filter id="glow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="1.4" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Rounded obsidian-emerald badge for crisp visibility on light or dark browser tabs -->
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bgGlow)" stroke="#00ff84" stroke-opacity="0.45" stroke-width="2" />
+
+  <!-- Sculpted holographic head silhouette -->
+  <path
+    d="M32 10C21.8 10 15.5 17.4 15.5 27.6C15.5 34.4 17.8 41.2 21.6 46.1C24.8 50.2 28.4 53 32 53C35.6 53 39.2 50.2 42.4 46.1C46.2 41.2 48.5 34.4 48.5 27.6C48.5 17.4 42.2 10 32 10Z"
+    fill="url(#headFill)"
+    stroke="url(#neonStroke)"
+    stroke-width="2"
+    stroke-opacity="0.88"
+    filter="url(#glow)"
+  />
+
+  <!-- Subtle holographic mesh arcs -->
+  <path d="M18.2 24.5C22.5 22 41.5 22 45.8 24.5" stroke="#00ff6a" stroke-opacity="0.24" stroke-width="1" />
+  <path d="M20.5 37.5C25.5 39.5 38.5 39.5 43.5 37.5" stroke="#00ff6a" stroke-opacity="0.2" stroke-width="1" />
+
+  <!-- Glowing eyebrows -->
+  <path d="M20.5 24.6C22.6 22.8 25.7 22.8 27.8 24.1" stroke="#6bffb8" stroke-width="2" stroke-linecap="round" filter="url(#glow)" />
+  <path d="M36.2 24.1C38.3 22.8 41.4 22.8 43.5 24.6" stroke="#6bffb8" stroke-width="2" stroke-linecap="round" filter="url(#glow)" />
+
+  <!-- Almond eyes with glowing iris & bright pupil -->
+  <ellipse cx="24.2" cy="29.2" rx="3.5" ry="2.4" fill="#00ff84" fill-opacity="0.24" stroke="#4dff9e" stroke-width="1.6" filter="url(#glow)" />
+  <circle cx="24.2" cy="29.2" r="1.4" fill="#dcffee" />
+
+  <ellipse cx="39.8" cy="29.2" rx="3.5" ry="2.4" fill="#00ff84" fill-opacity="0.24" stroke="#4dff9e" stroke-width="1.6" filter="url(#glow)" />
+  <circle cx="39.8" cy="29.2" r="1.4" fill="#dcffee" />
+
+  <!-- Nose bridge -->
+  <path d="M32 27.5V35.2C32 36.2 31.1 36.8 30.2 36.8" stroke="#4dff9e" stroke-opacity="0.85" stroke-width="1.7" stroke-linecap="round" />
+
+  <!-- Warm glowing smile -->
+  <path d="M25.5 41.5C27.5 44.3 36.5 44.3 38.5 41.5" stroke="#6bffb8" stroke-width="2.1" stroke-linecap="round" filter="url(#glow)" />
+</svg>

@@ -80,17 +80,20 @@ html, body, #root {
 }
 
 .brand-logo__mark {
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  background: radial-gradient(circle at 30% 25%, rgba(0, 255, 128, 0.16), rgba(0, 18, 9, 0.9));
-  border: 1px solid rgba(0, 255, 118, 0.3);
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow:
-    0 0 22px rgba(0, 255, 110, 0.2),
-    inset 0 0 10px rgba(0, 255, 110, 0.12);
+  box-shadow: 0 0 22px rgba(0, 255, 110, 0.25);
+}
+
+.brand-logo__face {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .brand-logo__text {

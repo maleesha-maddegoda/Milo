@@ -46,32 +46,13 @@ export default function App() {
 
       <header className="brand-logo" aria-label="Milo AI">
         <div className="brand-logo__mark" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 32 32" fill="none">
-            <rect
-              x="2"
-              y="2"
-              width="28"
-              height="28"
-              rx="8"
-              stroke="url(#miloGrad)"
-              strokeWidth="1.5"
-              strokeOpacity="0.6"
-            />
-            <path
-              d="M8.5 22V10.5L16 18.2L23.5 10.5V22"
-              stroke="url(#miloGrad)"
-              strokeWidth="2.3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <circle cx="16" cy="9.5" r="1.5" fill="#4dffaa" />
-            <defs>
-              <linearGradient id="miloGrad" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
-                <stop stopColor="#6bffb8" />
-                <stop offset="1" stopColor="#00d964" />
-              </linearGradient>
-            </defs>
-          </svg>
+          <img
+            src="/milo-face.svg"
+            alt=""
+            className="brand-logo__face"
+            width="38"
+            height="38"
+          />
         </div>
         <div className="brand-logo__text">
           <span className="brand-logo__name">
