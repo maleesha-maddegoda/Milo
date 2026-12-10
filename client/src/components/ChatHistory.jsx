@@ -34,9 +34,9 @@ export default function ChatHistory({ history }) {
   if (visible.length === 0) {
     return (
       <div className="chat-empty" aria-live="polite" aria-label="No messages yet">
-        <div className="chat-empty__icon" aria-hidden="true">🌿</div>
+        <div className="chat-empty__icon" aria-hidden="true">◎</div>
         <p className="chat-empty__text">
-          Start talking and your conversation will appear here.
+          Start talking and your conversation with Milo will appear here.
         </p>
       </div>
     );
@@ -58,7 +58,7 @@ export default function ChatHistory({ history }) {
                 <span>You</span>
               ) : (
                 <>
-                  <span>Serenity</span>
+                  <span>Milo</span>
                   {msg.emotion && <EmotionBadge emotion={msg.emotion} />}
                 </>
               )}

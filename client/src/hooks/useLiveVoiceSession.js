@@ -39,16 +39,19 @@ function buildSystemInstruction(language = 'en') {
   return `${SYSTEM_INSTRUCTION}\n\n${LANGUAGE_INSTRUCTIONS[language] || LANGUAGE_INSTRUCTIONS.en}`;
 }
 
+function stripThoughtTags(raw) {
+  if (!raw) return '';
+  return raw
+    .replace(/<thought>[\s\S]*?<\/thought>/gi, '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '');
+}
+
 /**
- * Strips any internal thoughts, reasoning tags, or raw JSON from text
+ * Strips any internal thoughts, reasoning tags, or raw JSON from accumulated text
  */
 function cleanResponseText(raw) {
   if (!raw) return '';
-  let text = raw;
-
-  // 1. Remove XML/HTML style thought blocks: <thought>...</thought>, <think>...</think>
-  text = text.replace(/<thought>[\s\S]*?<\/thought>/gi, '');
-  text = text.replace(/<think>[\s\S]*?<\/think>/gi, '');
+  let text = stripThoughtTags(raw);
 
   // 2. Remove "Thinking Process: ..." or "Thought: ..." if at start
   text = text.replace(/^(?:thought|thinking(?:\s+process)?):\s*[\s\S]*?(?=\n\n|\n[A-Z]|$)/i, '');
@@ -79,8 +82,38 @@ function appendTranscriptChunk(prev, chunk) {
   return prev + chunk;
 }
 
-export function useLiveVoiceSession({ language = 'en' } = {}) {
+const MOOD_PATTERNS = [
+  {
+    mood: 'empathetic',
+    regex: /\b(sad|sorry|cry|crying|grief|grieving|lonely|alone|hurt|pain|heartbreak|miss|depressed|hopeless|overwhelmed|stressed|anxious|worried|scared|afraid|tired|exhausted|burnout|hard time|tough|struggling)\b|දුක|අඬ|තනි|බය|කණගාටු|පීඩන|கவலை|துக்கம்|தனிமை|பயம்|மனசு கஷ்ட/i,
+  },
+  {
+    mood: 'happy',
+    regex: /\b(happy|glad|joy|excited|wonderful|great|amazing|proud|celebrate|laugh|smile|awesome|fantastic|love that|congratulations)\b|සතුටු|සුභ|මරු|නියම|සන්තෝෂ|மகிழ்ச்சி|சந்தோஷ|நல்ல|அருமை/i,
+  },
+  {
+    mood: 'encouraging',
+    regex: /\b(hope|hopeful|you can|got this|strong|brave|step by step|believe|progress|better|proud of you|keep going)\b|බලාපොරොත්තු|ශක්ති|හොඳ වෙ|நம்பிக்கை|தைரியம்|முடியும்/i,
+  },
+  {
+    mood: 'calm',
+    regex: /\b(calm|peace|breathe|breathing|relax|gentle|quiet|safe|okay|alright|here with you|listen|listening|steady)\b|සන්සුන්|හුස්ම|ආරක්ෂිත|සනස|அமைதி|மூச்சு|ஆறுதல்/i,
+  },
+];
+
+function detectMoodFromText(text) {
+  if (!text) return null;
+  for (const entry of MOOD_PATTERNS) {
+    if (entry.regex.test(text)) {
+      return entry.mood;
+    }
+  }
+  return null;
+}
+
+export function useLiveVoiceSession({ language = 'en', pauseInput = false } = {}) {
   const [status, setStatus] = useState('idle'); // 'idle' | 'connecting' | 'listening' | 'speaking'
+  const [mood, setMood] = useState('neutral'); // 'neutral' | 'happy' | 'calm' | 'empathetic' | 'encouraging'
   const [history, setHistory] = useState([]);
   const [error, setError] = useState(null);
   const [volume, setVolume] = useState(0);
@@ -89,6 +122,14 @@ export function useLiveVoiceSession({ language = 'en' } = {}) {
   const liveSessionRef = useRef(null);
   const languageRef = useRef(language);
   useEffect(() => { languageRef.current = language; }, [language]);
+  const pauseInputRef = useRef(pauseInput);
+  useEffect(() => {
+    pauseInputRef.current = pauseInput;
+    if (pauseInput) {
+      inputLevelRef.current = 0;
+      vadRef.current?.reset();
+    }
+  }, [pauseInput]);
   const inputAudioCtxRef = useRef(null);
   const outputAudioCtxRef = useRef(null);
   const micStreamRef = useRef(null);
@@ -96,6 +137,7 @@ export function useLiveVoiceSession({ language = 'en' } = {}) {
   const silentGainRef = useRef(null);
   const outputAnalyserRef = useRef(null);
   const outputTimeBufRef = useRef(null);
+  const outputFreqBufRef = useRef(null);
   const inputLevelRef = useRef(0);
   const nextStartTimeRef = useRef(0);
   const activeSourcesRef = useRef([]);
@@ -172,6 +214,7 @@ export function useLiveVoiceSession({ language = 'en' } = {}) {
       outputAnalyserRef.current = null;
     }
     outputTimeBufRef.current = null;
+    outputFreqBufRef.current = null;
 
     if (outputAudioCtxRef.current && outputAudioCtxRef.current.state !== 'closed') {
       outputAudioCtxRef.current.close().catch(() => {});
@@ -179,6 +222,7 @@ export function useLiveVoiceSession({ language = 'en' } = {}) {
     }
 
     setVolume(0);
+    setMood('neutral');
     setStatus('idle');
   }, [stopAllOutputAudio]);
 
@@ -238,6 +282,7 @@ export function useLiveVoiceSession({ language = 'en' } = {}) {
       outAnalyser.connect(outCtx.destination);
       outputAnalyserRef.current = outAnalyser;
       outputTimeBufRef.current = new Float32Array(outAnalyser.fftSize);
+      outputFreqBufRef.current = new Uint8Array(outAnalyser.frequencyBinCount);
 
       // 2. Request User Microphone with noise suppression & echo cancellation
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -318,6 +363,12 @@ export function useLiveVoiceSession({ language = 'en' } = {}) {
             scriptProcessor.onaudioprocess = (e) => {
               if (!isActiveRef.current) return;
 
+              if (pauseInputRef.current) {
+                inputLevelRef.current = 0;
+                preSpeechQueue.length = 0;
+                return;
+              }
+
               const inputData = e.inputBuffer.getChannelData(0);
               const speechRms = getSpeechRms();
               inputLevelRef.current = Math.min(1, speechRms * 5);
@@ -372,6 +423,38 @@ export function useLiveVoiceSession({ language = 'en' } = {}) {
               return;
             }
 
+            const appendAssistantChunk = (rawText) => {
+              const rawChunk = stripThoughtTags(rawText);
+              const hasTurn = Boolean(currentAssistantTurnRef.current.id);
+              if (!(hasTurn ? rawChunk.length > 0 : rawChunk.trim().length > 0)) return;
+
+              if (!hasTurn) {
+                const initial = cleanResponseText(rawChunk);
+                if (!initial) return;
+                currentAssistantTurnRef.current = {
+                  id: Date.now() + 1,
+                  text: rawChunk.trimStart(),
+                };
+                setHistory((prev) => [
+                  ...prev,
+                  { id: currentAssistantTurnRef.current.id, role: 'ai', text: initial },
+                ]);
+              } else {
+                currentAssistantTurnRef.current.text = appendTranscriptChunk(
+                  currentAssistantTurnRef.current.text,
+                  rawChunk
+                );
+                const cleaned = cleanResponseText(currentAssistantTurnRef.current.text);
+                const turnId = currentAssistantTurnRef.current.id;
+                setHistory((prev) =>
+                  prev.map((item) => (item.id === turnId ? { ...item, text: cleaned } : item))
+                );
+              }
+
+              const detected = detectMoodFromText(currentAssistantTurnRef.current.text);
+              if (detected) setMood(detected);
+            };
+
             // Handle Audio Playback
             const parts = message.serverContent?.modelTurn?.parts || [];
             for (const part of parts) {
@@ -412,44 +495,16 @@ export function useLiveVoiceSession({ language = 'en' } = {}) {
 
               // Text Transcript (if provided) - ignore internal thoughts
               if (part.text && !part.thought) {
-                const textChunk = cleanResponseText(part.text);
-                if (textChunk) {
-                  if (!currentAssistantTurnRef.current.id) {
-                    currentAssistantTurnRef.current = {
-                      id: Date.now() + 1,
-                      text: textChunk,
-                    };
-                    setHistory((prev) => [
-                      ...prev,
-                      {
-                        id: currentAssistantTurnRef.current.id,
-                        role: 'ai',
-                        text: currentAssistantTurnRef.current.text,
-                      },
-                    ]);
-                  } else {
-                    currentAssistantTurnRef.current.text = appendTranscriptChunk(
-                      currentAssistantTurnRef.current.text,
-                      textChunk
-                    );
-                    const cleaned = cleanResponseText(currentAssistantTurnRef.current.text);
-                    setHistory((prev) =>
-                      prev.map((item) =>
-                        item.id === currentAssistantTurnRef.current.id
-                          ? { ...item, text: cleaned }
-                          : item
-                      )
-                    );
-                  }
-                }
+                appendAssistantChunk(part.text);
               }
             }
 
             // Input transcription metadata (what the user said)
             if (message.serverContent?.inputTranscription?.text) {
               const userText = message.serverContent.inputTranscription.text;
-              if (userText.trim()) {
-                if (!currentUserTurnRef.current.id) {
+              const hasTurn = Boolean(currentUserTurnRef.current.id);
+              if (hasTurn ? userText.length > 0 : userText.trim().length > 0) {
+                if (!hasTurn) {
                   currentUserTurnRef.current = { id: Date.now(), text: userText.trimStart() };
                   setHistory((prev) => [
                     ...prev,
@@ -466,34 +521,14 @@ export function useLiveVoiceSession({ language = 'en' } = {}) {
                     prev.map((item) => (item.id === turnId ? { ...item, text: nextText } : item))
                   );
                 }
+                const detected = detectMoodFromText(currentUserTurnRef.current.text);
+                if (detected) setMood(detected);
               }
             }
 
             // Output transcription metadata (what is spoken aloud)
             if (message.serverContent?.outputTranscription?.text) {
-              const text = cleanResponseText(message.serverContent.outputTranscription.text);
-              if (text) {
-                if (!currentAssistantTurnRef.current.id) {
-                  currentAssistantTurnRef.current = { id: Date.now() + 1, text };
-                  setHistory((prev) => [
-                    ...prev,
-                    { id: currentAssistantTurnRef.current.id, role: 'ai', text },
-                  ]);
-                } else {
-                  currentAssistantTurnRef.current.text = appendTranscriptChunk(
-                    currentAssistantTurnRef.current.text,
-                    text
-                  );
-                  const cleaned = cleanResponseText(currentAssistantTurnRef.current.text);
-                  setHistory((prev) =>
-                    prev.map((item) =>
-                      item.id === currentAssistantTurnRef.current.id
-                        ? { ...item, text: cleaned }
-                        : item
-                    )
-                  );
-                }
-              }
+              appendAssistantChunk(message.serverContent.outputTranscription.text);
             }
 
             // Turn complete: clean final turn text and reset tracker
@@ -569,10 +604,27 @@ export function useLiveVoiceSession({ language = 'en' } = {}) {
     setHistory([]);
   }, [hardStop]);
 
+  const sendTextPrompt = useCallback((text) => {
+    if (!isActiveRef.current || !liveSessionRef.current || !text?.trim()) return false;
+    try {
+      liveSessionRef.current.sendClientContent({
+        turns: [{ role: 'user', parts: [{ text: text.trim() }] }],
+        turnComplete: true,
+      });
+      return true;
+    } catch (err) {
+      console.warn('[Live Voice] Error sending text prompt:', err);
+      return false;
+    }
+  }, []);
+
   const getAudioLevels = useCallback(() => {
     let output = 0;
+    let low = 0;
+    let midHigh = 0;
     const analyser = outputAnalyserRef.current;
     const buf = outputTimeBufRef.current;
+    const freqBuf = outputFreqBufRef.current;
     if (analyser && buf && activeSourcesRef.current.length > 0) {
       analyser.getFloatTimeDomainData(buf);
       let sum = 0;
@@ -580,20 +632,41 @@ export function useLiveVoiceSession({ language = 'en' } = {}) {
         sum += buf[i] * buf[i];
       }
       output = Math.min(1, Math.sqrt(sum / buf.length) * 4.5);
+
+      if (freqBuf) {
+        analyser.getByteFrequencyData(freqBuf);
+        // 24kHz / 256 FFT = ~93.75 Hz per bin:
+        // bins 1..7 (~94–656 Hz) drive jaw drop (vowels / fundamental);
+        // bins 8..38 (~750–3560 Hz) drive lip width & articulation.
+        let lowSum = 0;
+        const lowEnd = Math.min(8, freqBuf.length);
+        for (let i = 1; i < lowEnd; i++) lowSum += freqBuf[i];
+        low = lowEnd > 1 ? Math.min(1, (lowSum / ((lowEnd - 1) * 255)) * 1.9) : output;
+
+        let midSum = 0;
+        const midStart = 8;
+        const midEnd = Math.min(39, freqBuf.length);
+        for (let i = midStart; i < midEnd; i++) midSum += freqBuf[i];
+        midHigh = midEnd > midStart ? Math.min(1, (midSum / ((midEnd - midStart) * 255)) * 2.4) : output;
+      }
     }
     return {
       input: inputLevelRef.current,
       output,
+      low,
+      midHigh,
     };
   }, []);
 
   return {
     status,
+    mood,
     history,
     error,
     volume,
     getAudioLevels,
     startSession,
     endSession,
+    sendTextPrompt,
   };
 }

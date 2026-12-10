@@ -102,10 +102,10 @@ router.post('/tts', async (req, res) => {
   try {
     if (!checkApiKey(res)) return;
 
-    const { text } = req.body;
+    const { text, voiceName } = req.body;
     if (!text?.trim()) return res.status(400).json({ error: 'No text provided.' });
 
-    const { audioBase64, mimeType } = await synthesizeSpeechWithGemini(text.trim());
+    const { audioBase64, mimeType } = await synthesizeSpeechWithGemini(text.trim(), voiceName || 'Kore');
     return res.json({ audioBase64, mimeType, ok: true });
   } catch (err) {
     const { status, error } = extractError(err);

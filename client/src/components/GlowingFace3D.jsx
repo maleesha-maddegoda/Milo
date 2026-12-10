@@ -1,5 +1,72 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+
+const MOOD_THEMES = {
+  neutral: {
+    primary: new THREE.Color(0x00ff6a),
+    bright: new THREE.Color(0x4dff9e),
+    ring: new THREE.Color(0x00e676),
+    key: new THREE.Color(0x00ff7f),
+    emissive: new THREE.Color(0x002410),
+    ambient: new THREE.Color(0x043519),
+    browTilt: 0,
+    browLift: 0,
+    smile: 0.008,
+    eyeOpen: 1.0,
+  },
+  happy: {
+    primary: new THREE.Color(0x36ff7a),
+    bright: new THREE.Color(0xffd166),
+    ring: new THREE.Color(0x80ff72),
+    key: new THREE.Color(0xd9ff66),
+    emissive: new THREE.Color(0x142608),
+    ambient: new THREE.Color(0x12380c),
+    browTilt: -0.08,
+    browLift: 0.022,
+    smile: 0.04,
+    eyeOpen: 1.05,
+  },
+  encouraging: {
+    primary: new THREE.Color(0x22ff88),
+    bright: new THREE.Color(0xa3ff7a),
+    ring: new THREE.Color(0x34d399),
+    key: new THREE.Color(0x6ee7b7),
+    emissive: new THREE.Color(0x0a2614),
+    ambient: new THREE.Color(0x08381d),
+    browTilt: -0.04,
+    browLift: 0.015,
+    smile: 0.026,
+    eyeOpen: 1.03,
+  },
+  calm: {
+    primary: new THREE.Color(0x00e5c3),
+    bright: new THREE.Color(0x67e8f9),
+    ring: new THREE.Color(0x2dd4bf),
+    key: new THREE.Color(0x38bdf8),
+    emissive: new THREE.Color(0x041e26),
+    ambient: new THREE.Color(0x062c38),
+    browTilt: 0.04,
+    browLift: 0.006,
+    smile: 0.012,
+    eyeOpen: 0.94,
+  },
+  empathetic: {
+    primary: new THREE.Color(0x22d3ee),
+    bright: new THREE.Color(0x93c5fd),
+    ring: new THREE.Color(0x818cf8),
+    key: new THREE.Color(0x60a5fa),
+    emissive: new THREE.Color(0x08172b),
+    ambient: new THREE.Color(0x091e38),
+    browTilt: 0.11,
+    browLift: 0.012,
+    smile: -0.01,
+    eyeOpen: 0.92,
+  },
+};
 
 function gaussian(dx, dy, sx, sy) {
   return Math.exp(-((dx * dx) / (2 * sx * sx) + (dy * dy) / (2 * sy * sy)));
@@ -135,14 +202,32 @@ function buildDynamicLipGeometry(points, radius = 0.011) {
   return new THREE.TubeGeometry(curve, 24, radius, 8, false);
 }
 
-export default function GlowingFace3D({ status = 'idle', getAudioLevels }) {
+export default function GlowingFace3D({
+  status = 'idle',
+  mood = 'neutral',
+  breathing = false,
+  breathingStartedAt = 0,
+  getAudioLevels,
+}) {
   const mountRef = useRef(null);
   const statusRef = useRef(status);
+  const moodRef = useRef(mood);
+  const breathingRef = useRef(breathing);
+  const breathingStartRef = useRef(breathingStartedAt);
   const getAudioLevelsRef = useRef(getAudioLevels);
 
   useEffect(() => {
     statusRef.current = status;
   }, [status]);
+
+  useEffect(() => {
+    moodRef.current = mood;
+  }, [mood]);
+
+  useEffect(() => {
+    breathingRef.current = breathing;
+    breathingStartRef.current = breathingStartedAt;
+  }, [breathing, breathingStartedAt]);
 
   useEffect(() => {
     getAudioLevelsRef.current = getAudioLevels;
@@ -167,14 +252,32 @@ export default function GlowingFace3D({ status = 'idle', getAudioLevels }) {
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
     camera.position.set(0, -0.08, 4.55);
 
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(pixelRatio);
     renderer.setClearColor(0x000000, 1);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
     container.appendChild(renderer.domElement);
+
+    const composer = new EffectComposer(renderer);
+    composer.setPixelRatio(pixelRatio);
+    composer.setSize(width, height);
+    const renderPass = new RenderPass(scene, camera);
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(width, height),
+      0.55,
+      0.45,
+      0.22
+    );
+    const outputPass = new OutputPass();
+    composer.addPass(renderPass);
+    composer.addPass(bloomPass);
+    composer.addPass(outputPass);
 
     const ambient = new THREE.AmbientLight(0x043519, 1.4);
     scene.add(ambient);
@@ -254,19 +357,26 @@ export default function GlowingFace3D({ status = 'idle', getAudioLevels }) {
       })
     );
 
-    // 2. Eyebrows (Left & Right)
+    // 2. Eyebrows (Left & Right with independent pivots for emotion tilt)
     const browGroup = new THREE.Group();
     headGroup.add(browGroup);
+    const browPivots = {};
     [-1, 1].forEach((side) => {
-      const pts = [
+      const worldPts = [
         sampleFrontSurface(side * 0.11, 0.27, 0.024),
         sampleFrontSurface(side * 0.20, 0.31, 0.026),
         sampleFrontSurface(side * 0.31, 0.30, 0.026),
         sampleFrontSurface(side * 0.40, 0.25, 0.024),
       ];
-      const browMesh = createTubeFromPoints(pts, 0.012, featureMat);
+      const pivotPos = worldPts[1].clone();
+      const localPts = worldPts.map((p) => p.clone().sub(pivotPos));
+      const pivot = new THREE.Group();
+      pivot.position.copy(pivotPos);
+      const browMesh = createTubeFromPoints(localPts, 0.012, featureMat);
       track(browMesh.geometry);
-      browGroup.add(browMesh);
+      pivot.add(browMesh);
+      browGroup.add(pivot);
+      browPivots[side < 0 ? 'left' : 'right'] = pivot;
     });
 
     // 3. Eyes (Almond eyelids + glowing iris + pupil on surface)
@@ -344,7 +454,7 @@ export default function GlowingFace3D({ status = 'idle', getAudioLevels }) {
       eyeWrap.add(lidGroup);
       headGroup.add(eyeWrap);
 
-      return { lidGroup, iris, pupil, eyeGlowMat };
+      return { lidGroup, iris, irisMat, pupil, eyeGlowMat };
     };
 
     const leftEye = createEye(-1);
@@ -511,6 +621,8 @@ export default function GlowingFace3D({ status = 'idle', getAudioLevels }) {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      composer.setSize(w, h);
+      bloomPass.resolution.set(w, h);
     };
     window.addEventListener('resize', onResize);
 
@@ -520,7 +632,16 @@ export default function GlowingFace3D({ status = 'idle', getAudioLevels }) {
 
     let rafId = 0;
     let smoothMouth = 0;
+    let smoothJaw = 0;
+    let smoothWidth = 0;
     let smoothInput = 0;
+    let smoothBrowTilt = 0;
+    let smoothBrowLift = 0;
+    let smoothSmile = 0.008;
+    let smoothEyeOpen = 1.0;
+    let lastRenderedSmile = 0.008;
+    let smoothBreath = 0;
+    let nodPhase = 0;
     let nextBlinkAt = performance.now() + 2400;
     let blinkProgress = -1;
     const clock = new THREE.Clock();
@@ -531,21 +652,64 @@ export default function GlowingFace3D({ status = 'idle', getAudioLevels }) {
       const elapsed = clock.getElapsedTime();
       const now = performance.now();
       const curStatus = statusRef.current;
-      const levels = getAudioLevelsRef.current?.() || { input: 0, output: 0 };
+      const curMood = moodRef.current;
+      const isBreathing = breathingRef.current;
+      const levels = getAudioLevelsRef.current?.() || {
+        input: 0,
+        output: 0,
+        low: 0,
+        midHigh: 0,
+      };
 
-      const isSpeaking = curStatus === 'speaking';
+      const isSpeaking =
+        curStatus === 'speaking' || (isBreathing && levels.output > 0.015);
       const isListening = curStatus === 'listening';
       const isConnecting = curStatus === 'connecting';
 
-      const targetOutput = isSpeaking
-        ? Math.max(levels.output, 0.16 + 0.12 * Math.sin(elapsed * 15))
-        : 0;
-      smoothMouth += (targetOutput - smoothMouth) * 0.3;
-      smoothInput += ((isListening ? levels.input : 0) - smoothInput) * 0.2;
+      const activeThemeKey =
+        isBreathing && curMood === 'neutral'
+          ? 'calm'
+          : isConnecting && curMood === 'neutral'
+          ? 'calm'
+          : curMood;
+      const theme = MOOD_THEMES[activeThemeKey] || MOOD_THEMES.neutral;
+      const colorLerp = 0.045;
 
-      // Deform jaw mesh softly with mouth opening
+      wireMat.color.lerp(theme.primary, colorLerp);
+      pointsMat.color.lerp(theme.bright, colorLerp);
+      featureMat.color.lerp(theme.bright, colorLerp);
+      softFeatureMat.color.lerp(theme.ring, colorLerp);
+      solidMat.emissive.lerp(theme.emissive, colorLerp);
+      keyLight.color.lerp(theme.key, colorLerp);
+      ambient.color.lerp(theme.ambient, colorLerp);
+      leftEye.irisMat.color.lerp(theme.primary, colorLerp);
+      rightEye.irisMat.color.lerp(theme.primary, colorLerp);
+      leftEye.eyeGlowMat.color.lerp(theme.primary, colorLerp);
+      rightEye.eyeGlowMat.color.lerp(theme.primary, colorLerp);
+      mouthGlowMat.color.lerp(theme.bright, colorLerp);
+      ringMat1.color.lerp(theme.primary, colorLerp);
+      ringMat2.color.lerp(theme.ring, colorLerp);
+
+      const fallbackWave = 0.16 + 0.12 * Math.sin(elapsed * 15);
+      const targetOutput = isSpeaking ? Math.max(levels.output, fallbackWave) : 0;
+      const targetJaw = isSpeaking
+        ? Math.max(levels.low * 0.78 + levels.output * 0.35, fallbackWave)
+        : 0;
+      const targetWidth = isSpeaking ? levels.midHigh : 0;
+
+      smoothMouth += (targetOutput - smoothMouth) * 0.3;
+      smoothJaw += (targetJaw - smoothJaw) * 0.32;
+      smoothWidth += (targetWidth - smoothWidth) * 0.28;
+      smoothInput += ((isListening ? levels.input : 0) - smoothInput) * 0.22;
+
+      smoothBrowTilt += (theme.browTilt - smoothBrowTilt) * 0.06;
+      smoothBrowLift += (theme.browLift - smoothBrowLift) * 0.06;
+      smoothSmile += (theme.smile - smoothSmile) * 0.06;
+      smoothEyeOpen += (theme.eyeOpen - smoothEyeOpen) * 0.06;
+
+      // Deform jaw mesh softly with low-band vowel energy
       const posAttr = headGeo.attributes.position;
-      const jawDrop = smoothMouth * 0.085;
+      const jawDrop = smoothJaw * 0.09;
       for (let i = 0; i < posAttr.count; i++) {
         const jw = jawWeights[i];
         if (jw > 0) {
@@ -554,19 +718,28 @@ export default function GlowingFace3D({ status = 'idle', getAudioLevels }) {
       }
       posAttr.needsUpdate = true;
 
-      // Animate upper & lower lip tubes when speaking
-      if (smoothMouth > 0.005 || upperLipMesh.userData.wasOpen) {
-        const openAmt = smoothMouth * 0.11;
+      // Animate upper & lower lip tubes using separated jaw-drop, frequency-band width, and smile curvature
+      const smileMoved = Math.abs(smoothSmile - lastRenderedSmile) > 0.0015;
+      if (smoothJaw > 0.005 || smoothWidth > 0.005 || upperLipMesh.userData.wasOpen || smileMoved) {
+        const openAmt = smoothJaw * 0.115;
+        const xSpread = 1 + smoothWidth * 0.16 + Math.max(0, smoothSmile) * 1.4;
         for (let i = 0; i < curUpperPts.length; i++) {
           const centerWeight = i === 2 ? 1 : i === 1 || i === 3 ? 0.72 : 0.1;
+          const cornerLift =
+            i === 0 || i === 4
+              ? smoothSmile * 0.78
+              : i === 1 || i === 3
+              ? smoothSmile * 0.24
+              : 0;
+
           curUpperPts[i].set(
-            upperLipBase[i].x,
-            upperLipBase[i].y + openAmt * 0.25 * centerWeight,
+            upperLipBase[i].x * xSpread,
+            upperLipBase[i].y + openAmt * 0.24 * centerWeight + cornerLift,
             upperLipBase[i].z
           );
           curLowerPts[i].set(
-            lowerLipBase[i].x,
-            lowerLipBase[i].y - openAmt * centerWeight,
+            lowerLipBase[i].x * xSpread,
+            lowerLipBase[i].y - openAmt * centerWeight + cornerLift,
             lowerLipBase[i].z - openAmt * 0.18 * centerWeight
           );
         }
@@ -574,28 +747,38 @@ export default function GlowingFace3D({ status = 'idle', getAudioLevels }) {
         lowerLipMesh.geometry.dispose();
         upperLipMesh.geometry = buildDynamicLipGeometry(curUpperPts, 0.0095);
         lowerLipMesh.geometry = buildDynamicLipGeometry(curLowerPts, 0.0105);
-        upperLipMesh.userData.wasOpen = smoothMouth > 0.005;
+        upperLipMesh.userData.wasOpen = smoothJaw > 0.005 || smoothWidth > 0.005;
+        lastRenderedSmile = smoothSmile;
       }
 
       // Inner mouth voice glow
-      mouthGlowMat.opacity = Math.min(0.7, smoothMouth * 0.9);
-      mouthGlow.scale.y = 0.35 + smoothMouth * 1.6;
+      mouthGlowMat.opacity = Math.min(0.75, smoothMouth * 0.92);
+      mouthGlow.scale.set(
+        1 + smoothWidth * 0.22,
+        0.35 + smoothJaw * 1.65,
+        1
+      );
 
-      // Expressive brow lift when listening/speaking
-      browGroup.position.y = (isListening ? 0.014 : 0) + smoothMouth * 0.012;
+      // Expressive brow lift & mood-driven tilt
+      const listeningBrowLift = isListening ? 0.014 + smoothInput * 0.016 : 0;
+      browGroup.position.y = smoothBrowLift + listeningBrowLift + smoothMouth * 0.012;
+      if (browPivots.left && browPivots.right) {
+        browPivots.left.rotation.z = smoothBrowTilt;
+        browPivots.right.rotation.z = -smoothBrowTilt;
+      }
 
-      // Natural blinking
+      // Natural blinking + mood aperture
       if (now >= nextBlinkAt && blinkProgress < 0) {
         blinkProgress = 0;
       }
-      let eyeScaleY = 1;
+      let eyeScaleY = smoothEyeOpen;
       if (blinkProgress >= 0) {
         blinkProgress += 0.16;
         if (blinkProgress >= Math.PI) {
           blinkProgress = -1;
           nextBlinkAt = now + 2600 + Math.random() * 2800;
         } else {
-          eyeScaleY = Math.max(0.06, 1 - Math.sin(blinkProgress));
+          eyeScaleY = Math.max(0.06, smoothEyeOpen * (1 - Math.sin(blinkProgress)));
         }
       }
       leftEye.lidGroup.scale.y = eyeScaleY;
@@ -617,26 +800,79 @@ export default function GlowingFace3D({ status = 'idle', getAudioLevels }) {
       leftEye.eyeGlowMat.opacity = 0.22 + activeBoost;
       rightEye.eyeGlowMat.opacity = 0.22 + activeBoost;
 
-      // Smooth 3D head motion
+      // Smooth 3D head motion + attentive listening micro-nods & tilt
+      if (isListening && smoothInput > 0.06) {
+        nodPhase += 0.11 + smoothInput * 0.09;
+      } else {
+        nodPhase += 0.02;
+      }
+      const nodStrength = isListening ? Math.min(1, smoothInput * 2.2) : 0;
+      const listenNodX = Math.sin(nodPhase) * 0.048 * nodStrength;
+      const listenTiltZ = isListening
+        ? Math.sin(elapsed * 0.45) * 0.028 + smoothInput * 0.042
+        : 0;
+
+      // 4-4-6 Guided Breathing curve (4s inhale -> 4s hold -> 6s exhale = 14s cycle)
+      let targetBreath = 0;
+      let breathHoldShimmer = 0;
+      if (isBreathing) {
+        const cycleSec = ((now - (breathingStartRef.current || now)) / 1000) % 14;
+        if (cycleSec < 4) {
+          // Smooth ease-in-out inhale 0 -> 1
+          const p = cycleSec / 4;
+          targetBreath = 0.5 - 0.5 * Math.cos(Math.PI * p);
+        } else if (cycleSec < 8) {
+          // Steady luminous hold at 1
+          targetBreath = 1;
+          breathHoldShimmer = 0.5 + 0.5 * Math.sin((cycleSec - 4) * Math.PI * 1.5);
+        } else {
+          // Smooth exhale 1 -> 0 over 6s
+          const p = (cycleSec - 8) / 6;
+          targetBreath = 0.5 + 0.5 * Math.cos(Math.PI * p);
+        }
+      }
+      smoothBreath += (targetBreath - smoothBreath) * 0.08;
+
       const swayY = Math.sin(elapsed * 0.65) * 0.07 + targetMouseX * 0.2;
-      const swayX = Math.cos(elapsed * 0.5) * 0.03 + targetMouseY * 0.1;
+      const swayX = Math.cos(elapsed * 0.5) * 0.03 + targetMouseY * 0.1 + listenNodX;
       headGroup.rotation.y += (swayY - headGroup.rotation.y) * 0.05;
-      headGroup.rotation.x += (swayX - headGroup.rotation.x) * 0.05;
-      headGroup.position.y = 0.16 + Math.sin(elapsed * 1.15) * 0.022;
+      headGroup.rotation.x += (swayX - headGroup.rotation.x) * 0.06;
+      headGroup.rotation.z += (listenTiltZ - headGroup.rotation.z) * 0.045;
+      headGroup.position.y =
+        0.16 +
+        Math.sin(elapsed * 1.15) * 0.022 +
+        (isBreathing ? smoothBreath * 0.045 : 0);
 
       const pulse = 0.5 + 0.5 * Math.sin(elapsed * (isConnecting ? 5 : 2));
-      wireMat.opacity = 0.14 + activeBoost * 0.18 + (isConnecting ? pulse * 0.1 : 0);
-      pointsMat.opacity = 0.28 + activeBoost * 0.25;
-      keyLight.intensity = 2.6 + activeBoost * 2.0;
+      wireMat.opacity =
+        0.14 +
+        activeBoost * 0.18 +
+        (isConnecting ? pulse * 0.1 : 0) +
+        (isBreathing ? smoothBreath * 0.12 : 0);
+      pointsMat.opacity = 0.28 + activeBoost * 0.25 + (isBreathing ? smoothBreath * 0.14 : 0);
+      keyLight.intensity = 2.6 + activeBoost * 2.0 + (isBreathing ? smoothBreath * 1.1 : 0);
+      bloomPass.strength =
+        0.52 +
+        activeBoost * 0.32 +
+        (isConnecting ? pulse * 0.12 : 0) +
+        (isBreathing ? smoothBreath * 0.22 + breathHoldShimmer * 0.06 : 0);
 
-      const ringScale1 = 1 + smoothInput * 0.12 + smoothMouth * 0.1 + pulse * 0.015;
-      const ringScale2 = 1 + smoothInput * 0.18 + smoothMouth * 0.15;
+      const ringScale1 = isBreathing
+        ? 0.94 + smoothBreath * 0.44 + breathHoldShimmer * 0.015
+        : 1 + smoothInput * 0.12 + smoothMouth * 0.1 + pulse * 0.015;
+      const ringScale2 = isBreathing
+        ? 0.98 + smoothBreath * 0.58 + breathHoldShimmer * 0.02
+        : 1 + smoothInput * 0.18 + smoothMouth * 0.15;
       outerRing1.scale.setScalar(ringScale1);
       outerRing2.scale.setScalar(ringScale2);
-      ringMat1.opacity = (isListening || isSpeaking ? 0.32 : 0.16) + smoothInput * 0.2 + smoothMouth * 0.2;
-      ringMat2.opacity = (isListening || isSpeaking ? 0.2 : 0.09) + smoothInput * 0.15 + smoothMouth * 0.16;
+      ringMat1.opacity = isBreathing
+        ? 0.24 + smoothBreath * 0.42 + breathHoldShimmer * 0.08
+        : (isListening || isSpeaking ? 0.32 : 0.16) + smoothInput * 0.2 + smoothMouth * 0.2;
+      ringMat2.opacity = isBreathing
+        ? 0.16 + smoothBreath * 0.34 + breathHoldShimmer * 0.06
+        : (isListening || isSpeaking ? 0.2 : 0.09) + smoothInput * 0.15 + smoothMouth * 0.16;
 
-      renderer.render(scene, camera);
+      composer.render();
     };
 
     animate();
@@ -649,6 +885,9 @@ export default function GlowingFace3D({ status = 'idle', getAudioLevels }) {
       upperLipMesh.geometry.dispose();
       lowerLipMesh.geometry.dispose();
       disposables.forEach((d) => d.dispose?.());
+      bloomPass.dispose?.();
+      outputPass.dispose?.();
+      composer.dispose?.();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

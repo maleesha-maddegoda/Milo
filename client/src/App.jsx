@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import GlowingFace3D from './components/GlowingFace3D';
+import ChatHistory from './components/ChatHistory';
 import { useLiveVoiceSession } from './hooks/useLiveVoiceSession';
+import { useGuidedBreathing } from './hooks/useGuidedBreathing';
 
 const LANGS = [
   { code: 'en', label: 'EN' },
@@ -9,7 +11,7 @@ const LANGS = [
 ];
 
 const STATUS_TEXT = {
-  idle: 'Tap mic to talk',
+  idle: 'Tap mic or press Space to talk',
   connecting: 'Connecting...',
   listening: 'Listening — tap mic to end',
   speaking: 'Speaking — tap mic to end',
@@ -17,18 +19,40 @@ const STATUS_TEXT = {
 
 export default function App() {
   const [selectedLang, setSelectedLang] = useState('en');
-  const voice = useLiveVoiceSession({ language: selectedLang });
+  const [showCaptions, setShowCaptions] = useState(false);
+  const [showTranscript, setShowTranscript] = useState(false);
+
+  const breathing = useGuidedBreathing({ language: selectedLang });
+  const voice = useLiveVoiceSession({
+    language: selectedLang,
+    pauseInput: breathing.isBreathing,
+  });
 
   const isActive = voice.status !== 'idle';
   const isConnecting = voice.status === 'connecting';
 
-  const handleMicToggle = () => {
+  // Live Browser Tab Status
+  useEffect(() => {
+    let title = 'Milo — AI Voice Companion';
+    if (breathing.isBreathing) {
+      title = `Breathing (${breathing.breathState.label}) — Milo`;
+    } else if (voice.status === 'connecting') {
+      title = 'Connecting… — Milo';
+    } else if (voice.status === 'speaking') {
+      title = 'Speaking… — Milo';
+    } else if (voice.status === 'listening') {
+      title = 'Listening… — Milo';
+    }
+    document.title = title;
+  }, [voice.status, breathing.isBreathing, breathing.breathState.label]);
+
+  const handleMicToggle = useCallback(() => {
     if (isActive) {
       voice.endSession();
     } else {
       voice.startSession();
     }
-  };
+  }, [isActive, voice]);
 
   const handleLangChange = (code) => {
     setSelectedLang(code);
@@ -37,11 +61,58 @@ export default function App() {
     }
   };
 
+  // Global keyboard shortcuts: Space = talk/end, C = captions, B = breathe, Esc = close panels
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
+        return;
+      }
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        handleMicToggle();
+      } else if (e.code === 'KeyC') {
+        e.preventDefault();
+        setShowCaptions((v) => !v);
+      } else if (e.code === 'KeyB') {
+        e.preventDefault();
+        breathing.toggleBreathing();
+      } else if (e.code === 'Escape') {
+        if (showTranscript) {
+          setShowTranscript(false);
+        } else if (breathing.isBreathing) {
+          breathing.stopBreathing();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleMicToggle, breathing, showTranscript]);
+
+  const getFaceAudioLevels = useCallback(() => {
+    if (breathing.isBreathing) {
+      const b = breathing.getBreathingAudioLevels();
+      if (b.output > 0.01) return b;
+    }
+    return voice.getAudioLevels();
+  }, [breathing, voice]);
+
+  const latestCaption = voice.history.length > 0 ? voice.history[voice.history.length - 1] : null;
+  const statusLabel = breathing.isBreathing
+    ? `Guided 4-4-6 Breathing — ${breathing.breathState.label}`
+    : STATUS_TEXT[voice.status] || STATUS_TEXT.idle;
+
   return (
-    <main className={`stage ${isActive ? 'stage--active' : ''}`}>
+    <main className={`stage ${isActive ? 'stage--active' : ''} ${breathing.isBreathing ? 'stage--breathing' : ''}`}>
       <GlowingFace3D
         status={voice.status}
-        getAudioLevels={voice.getAudioLevels}
+        mood={voice.mood}
+        breathing={breathing.isBreathing}
+        breathingStartedAt={breathing.startedAt}
+        getAudioLevels={getFaceAudioLevels}
       />
 
       <header className="brand-logo" aria-label="Milo AI">
@@ -50,8 +121,8 @@ export default function App() {
             src="/milo-face.svg"
             alt=""
             className="brand-logo__face"
-            width="38"
-            height="38"
+            width="40"
+            height="40"
           />
         </div>
         <div className="brand-logo__text">
@@ -62,20 +133,129 @@ export default function App() {
         </div>
       </header>
 
-      <div className="lang-switch" role="group" aria-label="Language">
-        {LANGS.map((l) => (
+      <div className="top-controls">
+        <div className="util-bar" role="toolbar" aria-label="Companion tools">
           <button
-            key={l.code}
             type="button"
-            className={`lang-switch__btn ${selectedLang === l.code ? 'lang-switch__btn--on' : ''}`}
-            onClick={() => handleLangChange(l.code)}
+            className={`util-btn ${breathing.isBreathing ? 'util-btn--on' : ''}`}
+            onClick={breathing.toggleBreathing}
+            aria-pressed={breathing.isBreathing}
+            title="Guided 4-4-6 Breathing Mode (B)"
           >
-            {l.label}
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <circle cx="12" cy="12" r="4" />
+            </svg>
+            <span>Breathe</span>
           </button>
-        ))}
+
+          <button
+            type="button"
+            className={`util-btn ${showCaptions ? 'util-btn--on' : ''}`}
+            onClick={() => setShowCaptions((v) => !v)}
+            aria-pressed={showCaptions}
+            title="Toggle Live Captions (C)"
+          >
+            <span className="util-btn__cc" aria-hidden="true">CC</span>
+            <span className="util-btn__label">Captions</span>
+          </button>
+
+          <button
+            type="button"
+            className={`util-btn ${showTranscript ? 'util-btn--on' : ''}`}
+            onClick={() => setShowTranscript((v) => !v)}
+            aria-pressed={showTranscript}
+            title="Toggle Conversation Transcript"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+            <span className="util-btn__label">Transcript</span>
+            {voice.history.length > 0 && (
+              <span className="util-btn__count">{voice.history.length}</span>
+            )}
+          </button>
+        </div>
+
+        <div className="lang-switch" role="group" aria-label="Language">
+          {LANGS.map((l) => (
+            <button
+              key={l.code}
+              type="button"
+              className={`lang-switch__btn ${selectedLang === l.code ? 'lang-switch__btn--on' : ''}`}
+              onClick={() => handleLangChange(l.code)}
+            >
+              {l.label}
+            </button>
+          ))}
+        </div>
       </div>
 
+      {showTranscript && (
+        <aside className="transcript-drawer" aria-label="Conversation transcript">
+          <div className="transcript-drawer__head">
+            <div className="transcript-drawer__title">
+              <span className="transcript-drawer__dot" aria-hidden="true" />
+              <span>Transcript</span>
+            </div>
+            <button
+              type="button"
+              className="transcript-drawer__close"
+              onClick={() => setShowTranscript(false)}
+              aria-label="Close transcript"
+              title="Close (Esc)"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="transcript-drawer__body">
+            <ChatHistory history={voice.history} />
+          </div>
+        </aside>
+      )}
+
       <div className="mic-dock">
+        {breathing.isBreathing && (
+          <div className={`breathing-hud breathing-hud--${breathing.breathState.key}`} role="status" aria-live="polite">
+            <div className="breathing-hud__row">
+              <span className="breathing-hud__phase">{breathing.breathState.label}</span>
+              <span className="breathing-hud__timer">{breathing.breathState.secondsLeft}s</span>
+              <span className="breathing-hud__meta">4-4-6 · Cycle {breathing.breathState.cycle}</span>
+              <button
+                type="button"
+                className="breathing-hud__stop"
+                onClick={breathing.stopBreathing}
+                aria-label="Stop guided breathing"
+              >
+                Done
+              </button>
+            </div>
+            <div className="breathing-hud__bar" aria-hidden="true">
+              <div
+                className="breathing-hud__fill"
+                style={{ width: `${Math.round(breathing.breathState.progress * 100)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {showCaptions && !showTranscript && (
+          <div className="caption-pill" role="status" aria-live="polite">
+            {latestCaption ? (
+              <>
+                <span className="caption-pill__speaker">
+                  {latestCaption.role === 'user' ? 'You' : 'Milo'}
+                </span>
+                <span className="caption-pill__text">{latestCaption.text}</span>
+              </>
+            ) : (
+              <span className="caption-pill__empty">
+                {isActive ? 'Live captions active — start speaking…' : 'Tap mic to start live captions'}
+              </span>
+            )}
+          </div>
+        )}
+
         {voice.error && (
           <div className="mic-err" role="alert">
             {voice.error}
@@ -83,7 +263,7 @@ export default function App() {
         )}
 
         <div className="mic-status" role="status" aria-live="polite">
-          {STATUS_TEXT[voice.status] || STATUS_TEXT.idle}
+          {statusLabel}
         </div>
 
         <button
@@ -91,7 +271,7 @@ export default function App() {
           className={`mic-trigger ${isActive ? 'mic-trigger--on' : ''} ${isConnecting ? 'mic-trigger--connecting' : ''}`}
           onClick={handleMicToggle}
           aria-label={isActive ? 'End conversation' : 'Start talking'}
-          title={isActive ? 'Press to end conversation' : 'Press to talk'}
+          title={isActive ? 'End conversation (Space)' : 'Start talking (Space)'}
         >
           {isConnecting ? (
             <span className="mic-spinner" aria-hidden="true" />
@@ -114,6 +294,10 @@ export default function App() {
             </svg>
           )}
         </button>
+
+        <div className="shortcut-hint" aria-hidden="true">
+          {isActive ? 'Space end · B breathe · C captions' : 'Space talk · B breathe · C captions'}
+        </div>
       </div>
     </main>
   );
